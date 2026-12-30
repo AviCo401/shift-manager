@@ -137,7 +137,20 @@ export async function encryptPayload(subscription, plaintext) {
 }
 
 export async function sendPush(env, subscription, payloadObj, fetchFn = fetch) {
-  const body = await encryptPayload(subscription, JSON.stringify(payloadObj));
+  /* Declarative Web Push (iOS 18.4+): Apple shows the notification
+     straight from the payload, including banners while unlocked.
+     Older systems ignore these fields and use the service worker. */
+  const payload = {
+    ...payloadObj,
+    web_push: 8030,
+    notification: {
+      title: payloadObj.title || "ניהול משמרות וצוותים",
+      body: payloadObj.body || "",
+      navigate: payloadObj.url || "./",
+      silent: false,
+    },
+  };
+  const body = await encryptPayload(subscription, JSON.stringify(payload));
   const jwt = await vapidJwt(env, subscription.endpoint);
   const res = await fetchFn(subscription.endpoint, {
     method: "POST",
