@@ -1352,10 +1352,14 @@ function enablePush(){
 function testPush(){
   var dev = pushDevice();
   if(!dev.enabled){ toast("קודם הפעל Push"); return; }
-  pushFetch("/test", { url: location.origin + location.pathname }).then(function(){
+  pushFetch("/test", { url: location.origin + location.pathname }).then(function(data){
+    pushStatusMsg = "✅ בדיקה נשלחה מהשרת (HTTP " + (data.status || 201) + ") — סגור את האפליקציה וחכה להתראה.";
     toast("נשלחה בדיקת Push — סגור את האפליקציה וחכה להתראה");
+    render();
   }).catch(function(e){
+    pushStatusMsg = "⛔ בדיקת Push נכשלה: " + (e && e.message ? e.message : e);
     toast("בדיקת Push נכשלה: " + (e && e.message ? e.message : e));
+    render();
   });
 }
 function pushSettingsCard(){

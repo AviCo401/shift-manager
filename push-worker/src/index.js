@@ -224,6 +224,21 @@ export async function handleFetch(request, env, fetchFn = fetch) {
     if (!env.VAPID_PUBLIC_KEY) return json(env, request, { error: "VAPID_PUBLIC_KEY not set" }, 500);
     return json(env, request, { publicKey: env.VAPID_PUBLIC_KEY });
   }
+  if (request.method === "GET" && url.pathname === "/vapid-check") {
+    try {
+      const jwt = await vapidJwt(env, "https://web.push.apple.com/");
+      const parts = jwt.split(".");
+      const pub = b64urlToBytes(env.VAPID_PUBLIC_KEY);
+      const pubKey = await crypto.subtle.importKey("raw", pub,
+        { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" },
+        pubKey, b64urlToBytes(parts[2]),
+        new TextEncoder().encode(parts[0] + "." + parts[1]));
+      return json(env, request, { ok, keyPairMatches: ok });
+    } catch (e) {
+      return json(env, request, { ok: false, error: String(e && e.message || e) }, 500);
+    }
+  }
   if (request.method !== "POST") return json(env, request, { error: "not found" }, 404);
 
   let body;
@@ -271,7 +286,10 @@ export async function handleFetch(request, env, fetchFn = fetch) {
         await env.PUSH_KV.delete(`device:${deviceId}`);
         return json(env, request, { error: "subscription gone, enable push again", status }, 410);
       }
-      return json(env, request, { ok: status >= 200 && status < 300, status });
+      if (status < 200 || status >= 300) {
+        return json(env, request, { error: "push service rejected: HTTP " + status, status }, 502);
+      }
+      return json(env, request, { ok: true, status });
     } catch (e) {
       return json(env, request, { error: String(e && e.message || e) }, 500);
     }
