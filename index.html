@@ -1322,11 +1322,16 @@ function enablePush(){
   }).then(function(reg){
     return pushFetch("/vapid-public-key").then(function(data){
       return reg.pushManager.getSubscription().then(function(existing){
-        if(existing) return existing;
-        return reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlB64ToUint8(data.publicKey)
-        });
+        var subscribeFresh=function(){
+          return reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlB64ToUint8(data.publicKey)
+          });
+        };
+        /* Always re-subscribe fresh on enable: a stale subscription
+           (old key / dead endpoint) silently swallows pushes. */
+        if(existing) return existing.unsubscribe().then(subscribeFresh, subscribeFresh);
+        return subscribeFresh();
       });
     });
   }).then(function(sub){
