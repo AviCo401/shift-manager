@@ -300,7 +300,7 @@ function $(sel,el){ return (el||document).querySelector(sel); }
 function $all(sel,el){ return Array.prototype.slice.call((el||document).querySelectorAll(sel)); }
 
 var view = "home";
-var roleFilter = "all", roleSearch = "", openItemId = null, openSubId = null;
+var roleTab = "stations", roleSearch = "", openItemId = null, openSubId = null;
 var entryTypeByItem = {};
 var remFilter = "all";
 var jobPickPerson = null, jobPickItem = null;
@@ -573,61 +573,104 @@ function normalizeMounting(){
   return changed;
 }
 function itemSearchHit(it,q){ return !q||(it.name+" "+(it.area||"")+" "+(it.note||"")).indexOf(q)!==-1; }
-function itemFilterHit(it){
-  if(roleFilter==="faulty") return it.status==="faulty";
-  if(roleFilter==="ok") return it.status!=="faulty";
-  if(roleFilter==="tasks") return openEntryCount(it,"task")>0;
-  return true;
+function allTrailers(){ return S.items.filter(function(x){return itemKind(x)==="sub";}); }
+function faultyRoleItems(){ return S.items.filter(function(it){return it.status==="faulty";}); }
+function taskRoleItems(){ return S.items.filter(function(it){return openEntryCount(it,"task")>0;}); }
+function relatedRoleItems(it){
+  if(itemKind(it)==="sub"){ var parent=itemById(it.parentId); return parent?[parent]:[]; }
+  return subItemsOf(it.id);
 }
-/* A station surfaces if it OR any trailer mounted on it matches. */
-function stationVisible(st){
-  var subs=subItemsOf(st.id), q=roleSearch.trim();
-  var searchOk=itemSearchHit(st,q)||subs.some(function(s){return itemSearchHit(s,q);});
-  if(!searchOk) return false;
-  if(roleFilter==="all") return true;
-  if(roleFilter==="ok") return itemFilterHit(st)&&subs.every(itemFilterHit);
-  return itemFilterHit(st)||subs.some(itemFilterHit);
+/* Search matches the item itself or its mounted counterpart:
+   a trailer name surfaces its station and vice versa. */
+function roleSearchHit(it){
+  var q=roleSearch.trim();
+  return itemSearchHit(it,q)||relatedRoleItems(it).some(function(x){return itemSearchHit(x,q);});
 }
-function trailerVisible(tr){ return itemSearchHit(tr,roleSearch.trim())&&itemFilterHit(tr); }
+function stationVisible(st){ return roleSearchHit(st); }
+function trailerVisible(tr){ return roleSearchHit(tr); }
+function openEntryLines(it,type,icon){
+  return it.entries.filter(function(e){return e.type===type&&e.open;})
+    .map(function(e){ return icon+" "+e.text; });
+}
+function relationLine(it){
+  if(itemKind(it)==="sub"){
+    var parent=itemById(it.parentId);
+    return parent?"מורכב על 🖥️ "+parent.name:"לא מורכב";
+  }
+  var tr=mountedTrailer(it.id);
+  return tr?"📡 מורכב: "+tr.name:"אין גרור מורכב";
+}
+function stationRow(st,draggable,extraLines){
+  var subs=subItemsOf(st.id);
+  var all=[st].concat(subs);
+  var f=all.reduce(function(n,x){return n+openEntryCount(x,"fault");},0);
+  var t=all.reduce(function(n,x){return n+openEntryCount(x,"task");},0);
+  var anyFaulty=all.some(function(x){return x.status==="faulty";});
+  var working=activeJobs().filter(function(j){return j.itemId===st.id;});
+  var meta=[st.area?"📍 "+st.area:"", st.note||"", working.length?"🛠️ "+working.map(function(j){return j.personName;}).join(", "):""].filter(Boolean).join(" · ");
+  var inner='<span class="dot '+(anyFaulty?"bad":"ok")+'"></span>'+
+    '<span class="grow"><span class="item-name">🖥️ '+esc(st.name)+'</span>'+
+    (meta?'<div class="item-meta">'+esc(meta)+"</div>":"")+
+    (extraLines||[]).map(function(line){ return '<div class="item-meta">'+esc(line)+"</div>"; }).join("")+"</span>"+
+    (subs.length?'<span class="count-pill s">📡×'+subs.length+"</span>":"")+
+    (f?'<span class="count-pill f">⚠ '+f+"</span>":"")+(t?'<span class="count-pill t">✓ '+t+"</span>":"")+
+    '<span class="muted">'+(openItemId===st.id?"▾":"◂")+"</span>";
+  if(draggable){
+    return '<div class="item-row drag-row"><button class="item-main" data-item="'+st.id+'">'+inner+"</button>"+
+      dragHandleHtml(st.id,"station","תחנה")+"</div>";
+  }
+  return '<button class="item-row" data-item="'+st.id+'">'+inner+"</button>";
+}
+function roleItemRow(it,tab){
+  var extra=[relationLine(it)];
+  if(tab==="faulty") extra=extra.concat(openEntryLines(it,"fault","⚠"));
+  if(tab==="tasks") extra=extra.concat(openEntryLines(it,"task","✓"));
+  if(itemKind(it)==="main") return stationRow(it,false,extra);
+  return trailerRow(it,false,extra,tab);
+}
 function viewRole(){
-  var stations=mainItems(), trailers=S.items.filter(function(x){return itemKind(x)==="sub";});
+  var stations=mainItems(), trailers=allTrailers();
+  var faulty=faultyRoleItems(), withTasks=taskRoleItems();
+  var tabs=[["stations","תחנות",stations.length],["trailers","גרורים",trailers.length],
+            ["faulty","תקולים",faulty.length],["tasks","משימות",withTasks.length]];
   var html='<div class="view active"><h1>דף תפקיד</h1>'+
     '<p class="sub">'+stations.length+" תחנות · "+trailers.length+" גרורים · "+faultyItems()+" תקולים · "+openFaults()+" תקלות · "+openTasks()+" משימות</p>"+
     '<div class="row"><input id="roleSearch" placeholder="🔍 חיפוש תחנה / גרור / אזור / הערה" value="'+esc(roleSearch)+'" style="flex:1">'+
     '<button class="btn primary" id="addMainItem" style="flex:none" aria-label="הוספת תחנה">🖥️ ＋</button>'+
     '<button class="btn" id="addSubItem" style="flex:none" aria-label="הוספת גרור">📡 ＋</button></div>'+
-    '<div class="chips">'+
-    [["all","הכול"],["faulty","תקולים"],["tasks","עם משימות"],["ok","שמישים"]].map(function(f){
-      return '<button class="chip'+(roleFilter===f[0]?" on":"")+'" data-rfilter="'+f[0]+'">'+f[1]+"</button>";
+    '<div class="chips">'+tabs.map(function(tab){
+      return '<button class="chip'+(roleTab===tab[0]?" on":"")+'" data-rtab="'+tab[0]+'">'+tab[1]+" ("+tab[2]+")</button>";
     }).join("")+"</div>";
-  var list=stations.filter(stationVisible);
-  var orphans=orphanTrailers().filter(trailerVisible);
-  if(list.length>1||orphans.length>1) html+='<p class="muted small-txt" style="margin:2px 0 8px">↕️ גררו את ≡ כדי לשנות את הסדר — הסדר נשמר.</p>';
-  if(!S.items.length) html+='<div class="empty"><span class="big">🖥️</span>עוד אין תחנות וגרורים.<br>🖥️ ＋ לתחנה · 📡 ＋ לגרור (אפשר להוסיף בנפרד ולהרכיב אחר כך).<br>הם יישמרו למשמרות הבאות.</div>';
-  else if(!list.length&&!orphans.length) html+='<div class="empty">אין תחנות בסינון הזה.</div>';
-  html+=list.map(function(st){
-    var subs=subItemsOf(st.id);
-    var all=[st].concat(subs);
-    var f=all.reduce(function(n,x){return n+openEntryCount(x,"fault");},0);
-    var t=all.reduce(function(n,x){return n+openEntryCount(x,"task");},0);
-    var anyFaulty=all.some(function(x){return x.status==="faulty";});
-    var working=activeJobs().filter(function(j){return j.itemId===st.id;});
-    var meta=[st.area?"📍 "+st.area:"", st.note||"", working.length?"🛠️ "+working.map(function(j){return j.personName;}).join(", "):""].filter(Boolean).join(" · ");
-    var h='<div class="drag-wrap" data-drag-wrap data-drag-group="station" data-drag-id="'+st.id+'">'+
-      '<div class="item-row drag-row"><button class="item-main" data-item="'+st.id+'"><span class="dot '+(anyFaulty?"bad":"ok")+'"></span>'+
-      '<span class="grow"><span class="item-name">🖥️ '+esc(st.name)+'</span>'+
-      (meta?'<div class="item-meta">'+esc(meta)+"</div>":"")+"</span>"+
-      (subs.length?'<span class="count-pill s">📡×'+subs.length+"</span>":"")+
-      (f?'<span class="count-pill f">⚠ '+f+"</span>":"")+(t?'<span class="count-pill t">✓ '+t+"</span>":"")+
-      '<span class="muted">'+(openItemId===st.id?"▾":"◂")+"</span></button>"+
-      dragHandleHtml(st.id,"station","תחנה")+"</div>";
-    if(openItemId===st.id) h+=itemDetail(st);
-    return h+"</div>";
-  }).join("");
-  if(orphans.length){
-    html+='<h2 style="margin:18px 0 8px">📡 גרורים לא מורכבים</h2>'+orphans.map(function(tr){
+  if(!S.items.length){
+    return html+'<div class="empty"><span class="big">🖥️</span>עוד אין תחנות וגרורים.<br>🖥️ ＋ לתחנה · 📡 ＋ לגרור (אפשר להוסיף בנפרד ולהרכיב אחר כך).<br>הם יישמרו למשמרות הבאות.</div></div>';
+  }
+  var q=roleSearch.trim();
+  if(roleTab==="trailers"){
+    var tlist=trailers.filter(trailerVisible);
+    if(tlist.length>1) html+='<p class="muted small-txt" style="margin:2px 0 8px">↕️ גררו את ≡ כדי לשנות את הסדר — הסדר נשמר.</p>';
+    if(!tlist.length) html+='<div class="empty">'+(q?"אין גרורים בחיפוש הזה.":"עוד אין גרורים. 📡 ＋ להוספת גרור.")+"</div>";
+    html+=tlist.map(function(tr){
       return '<div class="drag-wrap" data-drag-wrap data-drag-group="trailer" data-drag-id="'+tr.id+'">'+
-        trailerRow(tr,true)+(openSubId===tr.id?itemDetail(tr):"")+"</div>";
+        trailerRow(tr,true,null,"trailers")+(openSubId===tr.id?itemDetail(tr):"")+"</div>";
+    }).join("");
+  } else if(roleTab==="faulty"||roleTab==="tasks"){
+    var list=(roleTab==="faulty"?faulty:withTasks).filter(roleSearchHit);
+    if(!list.length){
+      html+='<div class="empty"><span class="big">'+(roleTab==="faulty"?"🎉":"✓")+"</span>"+
+        (q?(roleTab==="faulty"?"אין תקולים בחיפוש הזה.":"אין משימות בחיפוש הזה.")
+          :(roleTab==="faulty"?"אין תקולים 🎉":"אין משימות פתוחות 🎉"))+"</div>";
+    }
+    html+=list.map(function(it){
+      var detail=(itemKind(it)==="main"&&openItemId===it.id)||(itemKind(it)==="sub"&&openSubId===it.id);
+      return roleItemRow(it,roleTab)+(detail?itemDetail(it):"");
+    }).join("");
+  } else {
+    var slist=stations.filter(stationVisible);
+    if(slist.length>1) html+='<p class="muted small-txt" style="margin:2px 0 8px">↕️ גררו את ≡ כדי לשנות את הסדר — הסדר נשמר.</p>';
+    if(!slist.length) html+='<div class="empty">'+(q?"אין תחנות בחיפוש הזה.":"עוד אין תחנות. 🖥️ ＋ להוספת תחנה.")+"</div>";
+    html+=slist.map(function(st){
+      return '<div class="drag-wrap" data-drag-wrap data-drag-group="station" data-drag-id="'+st.id+'">'+
+        stationRow(st,true)+(openItemId===st.id?itemDetail(st):"")+"</div>";
     }).join("");
   }
   return html+"</div>";
@@ -644,21 +687,23 @@ function reorderVisibleItems(newIds){
   S.items.forEach(function(it,i){ if(byId[it.id]) slots.push(i); });
   slots.forEach(function(slot,i){ S.items[slot]=byId[newIds[i]]; });
 }
-function trailerRow(tr,draggable){
+function trailerRow(tr,draggable,extraLines,context){
   var f=openEntryCount(tr,"fault"), t=openEntryCount(tr,"task");
   var working=activeJobs().filter(function(j){return j.itemId===tr.id;});
-  var meta=[tr.status==="faulty"?"תקול":"שמיש", tr.area?"📍 "+tr.area:"", tr.note||"",
+  var meta=[relationLine(tr), tr.status==="faulty"?"תקול":"שמיש", tr.area?"📍 "+tr.area:"", tr.note||"",
     working.length?"🛠️ "+working.map(function(j){return j.personName;}).join(", "):""].filter(Boolean).join(" · ");
   var inner='<span class="dot '+(tr.status==="faulty"?"bad":"ok")+'"></span>'+
     '<span class="grow"><span class="item-name">📡 '+esc(tr.name)+'</span>'+
-    '<div class="item-meta">'+esc(meta)+"</div></span>"+
+    '<div class="item-meta">'+esc(meta)+"</div>"+
+    (extraLines||[]).slice(1).map(function(line){ return '<div class="item-meta">'+esc(line)+"</div>"; }).join("")+"</span>"+
     (f?'<span class="count-pill f">⚠ '+f+"</span>":"")+(t?'<span class="count-pill t">✓ '+t+"</span>":"")+
     '<span class="muted">'+(openSubId===tr.id?"▾":"◂")+"</span>";
+  var ctx=context?' data-sub-context="'+context+'"':"";
   if(draggable){
-    return '<div class="item-row trailer-row drag-row"><button class="item-main" data-sub-item="'+tr.id+'">'+inner+"</button>"+
+    return '<div class="item-row trailer-row drag-row"><button class="item-main" data-sub-item="'+tr.id+'"'+ctx+">"+inner+"</button>"+
       dragHandleHtml(tr.id,"trailer","גרור")+"</div>";
   }
-  return '<button class="item-row trailer-row" data-sub-item="'+tr.id+'">'+inner+"</button>";
+  return '<button class="item-row trailer-row" data-sub-item="'+tr.id+'"'+ctx+">"+inner+"</button>";
 }
 function stationTrailerSection(st,subs){
   var free=unmountedTrailers();
@@ -777,9 +822,11 @@ function itemSheet(it, kind, parentId){
     var pid=k==="sub"?($("#itParent")?($("#itParent").value||null):null):null;
     if(pid&&mountedTrailer(pid,isNew?null:it.id)){ toast("התחנה תפוסה — כבר מורכב עליה גרור"); return; }
     if(isNew){ var ni={id:uid(),name:name,area:$("#itArea").value.trim(),note:$("#itNote").value.trim(),status:status,entries:[],kind:k,parentId:pid};
-      S.items.push(ni); if(k==="sub"){ openItemId=pid; openSubId=ni.id; } else { openItemId=ni.id; openSubId=null; }
+      S.items.push(ni);
+      if(k==="sub"){ roleTab=parentId?"stations":"trailers"; openItemId=parentId?pid:null; openSubId=ni.id; }
+      else { roleTab="stations"; openItemId=ni.id; openSubId=null; }
     } else { it.name=name; it.area=$("#itArea").value.trim(); it.note=$("#itNote").value.trim(); it.status=status; it.kind=k; it.parentId=pid;
-      if(k==="sub"){ openItemId=pid; openSubId=it.id; } }
+      if(k==="sub"){ openItemId=(roleTab==="stations"?pid:null); openSubId=it.id; } }
     save(); closeSheet(); toast(isNew?(k==="sub"?"הגרור נוסף ונשמר":"התחנה נוספה ונשמרה"):(k==="sub"?"הגרור עודכן":"התחנה עודכנה")); render();
   };
 }
@@ -1212,8 +1259,8 @@ function bindView(){
   $all("[data-send-job]").forEach(function(b){ b.onclick=function(){ newJobSheet(b.dataset.sendJob); }; });
   $all("[data-open-item]").forEach(function(b){ b.onclick=function(){
     var it=itemById(b.dataset.openItem);
-    if(it&&itemKind(it)==="sub"){ openItemId=it.parentId||null; openSubId=it.id; }
-    else { openItemId=b.dataset.openItem; openSubId=null; }
+    if(it&&itemKind(it)==="sub"){ roleTab=it.parentId?"stations":"trailers"; openItemId=it.parentId||null; openSubId=it.id; }
+    else { roleTab="stations"; openItemId=b.dataset.openItem; openSubId=null; }
     go("role"); }; });
   $all("[data-rem-done]").forEach(function(b){ b.onclick=function(){ doneReminder(b.dataset.remDone); toast("בוצע ✓"); }; });
 
@@ -1224,33 +1271,41 @@ function bindView(){
   $all("[data-add-sub]").forEach(function(b){ b.onclick=function(){ itemSheet(null,"sub",b.dataset.addSub); }; });
   $all("[data-unmount]").forEach(function(b){ b.onclick=function(){
     var tr=itemById(b.dataset.unmount); if(!tr) return;
-    tr.parentId=null; openSubId=tr.id; save(); toast("הגרור פורק מהתחנה"); render(); }; });
+    tr.parentId=null; openSubId=(roleTab==="stations"?null:tr.id); save(); toast("הגרור פורק מהתחנה"); render(); }; });
   $all("[data-mount-trailer]").forEach(function(b){ b.onclick=function(){
     var stId=b.dataset.mountTrailer, sel=$("#mountTrailer-"+stId);
     var tr=sel?itemById(sel.value):null; if(!tr) return;
     if(mountedTrailer(stId)){ toast("התחנה תפוסה — כבר מורכב עליה גרור"); return; }
-    tr.parentId=stId; openItemId=stId; openSubId=tr.id;
+    tr.parentId=stId; openItemId=stId; openSubId=(roleTab==="stations"?tr.id:null);
     save(); toast("📡 "+tr.name+" הורכב על התחנה ✓"); render(); }; });
   $all("[data-swap-trailer]").forEach(function(b){ b.onclick=function(){
     var stId=b.dataset.swapTrailer, sel=$("#swapTrailer-"+stId);
     var tr=sel?itemById(sel.value):null; if(!tr) return;
     var cur=mountedTrailer(stId); if(cur) cur.parentId=null;
-    tr.parentId=stId; openItemId=stId; openSubId=tr.id;
+    tr.parentId=stId; openItemId=stId; openSubId=(roleTab==="stations"?tr.id:null);
     save(); toast("הגרור הוחלף ✓"); render(); }; });
   $all("[data-mount-station]").forEach(function(b){ b.onclick=function(){
     var tr=itemById(b.dataset.mountStation), sel=$("#mountStation-"+b.dataset.mountStation);
     var stId=sel?sel.value:null; if(!tr||!stId) return;
     if(mountedTrailer(stId,tr.id)){ toast("התחנה תפוסה — כבר מורכב עליה גרור"); return; }
-    tr.parentId=stId; openItemId=stId; openSubId=tr.id;
+    tr.parentId=stId; openItemId=(roleTab==="stations"?stId:null); openSubId=tr.id;
     save(); toast("📡 "+tr.name+" הורכב על התחנה ✓"); render(); }; });
-  $all("[data-rfilter]").forEach(function(b){ b.onclick=function(){ roleFilter=b.dataset.rfilter; render(); }; });
+  $all("[data-rtab]").forEach(function(b){ b.onclick=function(){ roleTab=b.dataset.rtab; render(); }; });
   var rs=$("#roleSearch");
   if(rs) rs.oninput=function(){ roleSearch=rs.value; var pos=rs.selectionStart; render();
     var n=$("#roleSearch"); if(n){ n.focus(); try{n.setSelectionRange(pos,pos);}catch(e){} } };
   $all("[data-item]").forEach(function(b){ b.onclick=function(){
     openItemId=(openItemId===b.dataset.item)?null:b.dataset.item; openSubId=null; render(); }; });
   $all("[data-sub-item]").forEach(function(b){ b.onclick=function(){
-    openSubId=(openSubId===b.dataset.subItem)?null:b.dataset.subItem; render(); }; });
+    var opening=openSubId!==b.dataset.subItem;
+    openSubId=opening?b.dataset.subItem:null;
+    /* In faulty/tasks the trailer also has its own row: collapse its
+       station so the trailer detail is not rendered twice. */
+    if(opening&&(b.dataset.subContext==="faulty"||b.dataset.subContext==="tasks")){
+      var tr=itemById(b.dataset.subItem);
+      if(tr&&openItemId===tr.parentId) openItemId=null;
+    }
+    render(); }; });
   $all("[data-status]").forEach(function(b){ b.onclick=function(){
     var parts=b.dataset.status.split(":"); var it=itemById(parts[0]);
     if(it){ it.status=parts[1]; save(); render(); } }; });
