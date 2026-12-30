@@ -143,6 +143,8 @@ html[data-theme="dark"] .badge.task{color:var(--yellow)}
   padding:9px 12px;margin-bottom:7px;min-height:52px;transition:border-color .15s;
 }
 .item-row:active{border-color:var(--orange)}
+.item-row.sub-row{width:calc(100% - 30px);margin-inline-start:30px;border-style:dashed}
+.item-detail.sub-detail{margin-inline-start:30px}
 .dot{width:11px;height:11px;border-radius:50%;flex:none}
 .dot.ok{background:var(--green)} .dot.bad{background:var(--red);box-shadow:0 0 8px rgba(232,58,30,.8)}
 .item-name{font-weight:800;font-size:.98rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -486,13 +488,13 @@ function quickFaultSheet(){
   if(!S.items.length){
     openSheet("<h3>הוספת תקלה</h3><p class='sub'>עוד אין פריטים בדף התפקיד. קודם מוסיפים פריט, ואז תקלה ישירות עליו.</p>"+
       '<div class="actions"><button class="btn" onclick="closeSheet()">סגור</button>'+
-      '<button class="btn primary" id="qfNewItem">הוסף פריט</button></div>');
-    $("#qfNewItem").onclick=function(){ closeSheet(); go("role"); setTimeout(function(){ itemSheet(); },60); };
+      '<button class="btn primary" id="qfNewItem">🖥️ ＋</button></div>');
+    $("#qfNewItem").onclick=function(){ closeSheet(); go("role"); setTimeout(function(){ itemSheet(null,"main"); },60); };
     return;
   }
   openSheet("<h3>הוספת תקלה</h3>"+
     '<label>על איזה פריט?</label><select id="qfItem">'+
-    S.items.map(function(it){ return '<option value="'+it.id+'">'+esc(it.name)+(it.area?" — "+esc(it.area):"")+(it.note?" · "+esc(it.note):"")+"</option>"; }).join("")+"</select>"+
+    orderedRoleItems(S.items).map(function(it){ return '<option value="'+it.id+'">'+itemIcon(it)+" "+esc(it.name)+(it.area?" — "+esc(it.area):"")+(it.note?" · "+esc(it.note):"")+"</option>"; }).join("")+"</select>"+
     '<label>מה התקלה?</label><input id="qfText" placeholder="לדוגמה: לא מניע / נזילה / חסר חלק">'+
     '<div class="actions"><button class="btn" onclick="closeSheet()">ביטול</button>'+
     '<button class="btn primary" id="qfSave">הוסף תקלה</button></div>');
@@ -506,11 +508,27 @@ function quickFaultSheet(){
 }
 
 /* ===== Role page ===== */
+function itemKind(it){ return it&&it.kind==="sub"?"sub":"main"; }
+function itemIcon(it){ return itemKind(it)==="sub"?"📡":"🖥️"; }
+function mainItems(){ return S.items.filter(function(x){return itemKind(x)==="main";}); }
+function subItemsOf(id){ return S.items.filter(function(x){return itemKind(x)==="sub"&&x.parentId===id;}); }
+function orderedRoleItems(list){
+  var inList={}; list.forEach(function(x){inList[x.id]=true;});
+  var out=[], seen={};
+  S.items.forEach(function(it){
+    if(itemKind(it)!=="main"||!inList[it.id]) return;
+    out.push(it); seen[it.id]=true;
+    subItemsOf(it.id).forEach(function(s){ if(inList[s.id]){ out.push(s); seen[s.id]=true; } });
+  });
+  list.forEach(function(it){ if(!seen[it.id]) out.push(it); });
+  return out;
+}
 function viewRole(){
   var html='<div class="view active"><h1>דף תפקיד</h1>'+
     '<p class="sub">'+S.items.length+" פריטים · "+faultyItems()+" תקולים · "+openFaults()+" תקלות · "+openTasks()+" משימות</p>"+
     '<div class="row"><input id="roleSearch" placeholder="🔍 חיפוש פריט / אזור / הערה" value="'+esc(roleSearch)+'" style="flex:1">'+
-    '<button class="btn primary" id="addItem" style="flex:none">＋ פריט</button></div>'+
+    '<button class="btn primary" id="addMainItem" style="flex:none" aria-label="פריט ראשי">🖥️ ＋</button>'+
+    '<button class="btn" id="addSubItem" style="flex:none" aria-label="תת־פריט">📡 ＋</button></div>'+
     '<div class="chips">'+
     [["all","הכול"],["faulty","תקולים"],["tasks","עם משימות"],["ok","שמישים"]].map(function(f){
       return '<button class="chip'+(roleFilter===f[0]?" on":"")+'" data-rfilter="'+f[0]+'">'+f[1]+"</button>";
@@ -525,16 +543,16 @@ function viewRole(){
     }
     return true;
   });
-  if(!S.items.length) html+='<div class="empty"><span class="big">🗂️</span>עוד אין פריטים.<br>לחץ "＋ פריט" והוסף את הראשון — הוא יישמר למשמרות הבאות.</div>';
+  if(!S.items.length) html+='<div class="empty"><span class="big">🖥️</span>עוד אין פריטים.<br>🖥️ ＋ לפריט ראשי · 📡 ＋ לתת־פריט משויך אליו.<br>הם יישמרו למשמרות הבאות.</div>';
   else if(!list.length) html+='<div class="empty">אין פריטים בסינון הזה.</div>';
   var busy=busyPersonIds();
-  html+=list.map(function(it){
+  html+=orderedRoleItems(list).map(function(it){
     var f=it.entries.filter(function(e){return e.type==="fault"&&e.open;}).length;
     var t=it.entries.filter(function(e){return e.type==="task"&&e.open;}).length;
     var working=activeJobs().filter(function(j){return j.itemId===it.id;});
     var meta=[it.area?"📍 "+it.area:"", it.note||"", working.length?"🛠️ "+working.map(function(j){return j.personName;}).join(", "):""].filter(Boolean).join(" · ");
-    var h='<button class="item-row" data-item="'+it.id+'"><span class="dot '+(it.status==="faulty"?"bad":"ok")+'"></span>'+
-      '<span class="grow"><span class="item-name">'+esc(it.name)+'</span>'+
+    var h='<button class="item-row'+(itemKind(it)==="sub"?" sub-row":"")+'" data-item="'+it.id+'"><span class="dot '+(it.status==="faulty"?"bad":"ok")+'"></span>'+
+      '<span class="grow"><span class="item-name">'+itemIcon(it)+" "+esc(it.name)+'</span>'+
       (meta?'<div class="item-meta">'+esc(meta)+"</div>":"")+"</span>"+
       (f?'<span class="count-pill f">⚠ '+f+"</span>":"")+(t?'<span class="count-pill t">✓ '+t+"</span>":"")+
       '<span class="muted">'+(openItemId===it.id?"▾":"◂")+"</span></button>";
@@ -547,13 +565,24 @@ function itemDetail(it){
   var open=it.entries.filter(function(e){return e.open;});
   var closed=it.entries.filter(function(e){return !e.open;}).slice(0,5);
   var working=activeJobs().filter(function(j){return j.itemId===it.id;});
-  var h='<div class="item-detail">'+
-    '<div class="row"><strong class="grow" style="font-size:1.05rem">'+esc(it.name)+"</strong>"+
+  var parent=itemKind(it)==="sub"?itemById(it.parentId):null;
+  var subs=itemKind(it)==="main"?subItemsOf(it.id):[];
+  var h='<div class="item-detail'+(itemKind(it)==="sub"?" sub-detail":"")+'">'+
+    '<div class="row"><strong class="grow" style="font-size:1.05rem">'+itemIcon(it)+" "+esc(it.name)+"</strong>"+
     '<button class="icon-btn" data-edit-item="'+it.id+'" aria-label="עריכה">✏️</button>'+
     '<button class="icon-btn" data-del-item="'+it.id+'" aria-label="מחיקה">🗑️</button></div>'+
     (it.area?'<div class="small-txt muted" style="margin-top:4px">📍 אזור: '+esc(it.area)+"</div>":"")+
-    (it.note?'<div class="small-txt muted">הערה / תת־פריט: '+esc(it.note)+"</div>":"")+
+    (parent?'<div class="small-txt muted" style="margin-top:4px">משויך ל: 🖥️ '+esc(parent.name)+"</div>":"")+
+    (it.note?'<div class="small-txt muted">הערה: '+esc(it.note)+"</div>":"")+
     (working.length?'<div class="small-txt" style="margin-top:4px;color:var(--orange);font-weight:700">🛠️ בעבודה עכשיו: '+esc(working.map(function(j){return j.personName;}).join(", "))+"</div>":"")+
+    (itemKind(it)==="main"
+      ? '<label>תת־פריטים</label>'+
+        (subs.length? subs.map(function(s){
+            return '<div class="entry"><span class="dot '+(s.status==="faulty"?"bad":"ok")+'"></span><div class="grow">📡 '+esc(s.name)+
+              '<div class="muted small-txt">'+(s.status==="faulty"?"תקול":"שמיש")+(s.area?" · 📍 "+esc(s.area):"")+"</div></div></div>";
+          }).join("") : '<p class="muted small-txt" style="margin:4px 0">אין תת־פריטים.</p>')+
+        '<button class="btn small" data-add-sub="'+it.id+'" style="margin-top:6px">📡 ＋</button>'
+      : "")+
     '<label>סטטוס</label><div class="seg">'+
     '<button class="'+(it.status==="ok"?"on-ok":"")+'" data-status="'+it.id+':ok">✓ שמיש</button>'+
     '<button class="'+(it.status==="faulty"?"on-bad":"")+'" data-status="'+it.id+':faulty">⚠ תקול</button></div>';
@@ -575,19 +604,26 @@ function itemDetail(it){
   }
   return h+"</div>";
 }
-function itemSheet(it){
-  var isNew=!it; it=it||{name:"",area:"",note:"",status:"ok"};
+function itemSheet(it, kind, parentId){
+  var isNew=!it;
+  var k=isNew?(kind==="sub"?"sub":"main"):itemKind(it);
+  if(k==="sub"&&!mainItems().length){ toast("קודם מוסיפים פריט ראשי 🖥️ ＋"); return; }
+  it=it||{name:"",area:"",note:"",status:"ok",kind:k,parentId:parentId||null};
   var areas=[]; S.items.forEach(function(x){ if(x.area&&areas.indexOf(x.area)===-1) areas.push(x.area); });
-  openSheet("<h3>"+(isNew?"פריט חדש":"עריכת פריט")+"</h3>"+
-    '<label>שם הפריט</label><input id="itName" value="'+esc(it.name)+'" placeholder="לדוגמה: 27 / גנרטור / רכב חילוץ">'+
+  openSheet("<h3>"+(k==="sub"?"📡":"🖥️")+"</h3>"+
+    (k==="sub"
+      ? '<label>משויך לפריט ראשי</label><select id="itParent">'+
+        mainItems().map(function(m){ return '<option value="'+m.id+'"'+(((it.parentId||parentId)===m.id)?" selected":"")+'>🖥️ '+esc(m.name)+"</option>"; }).join("")+"</select>"
+      : "")+
+    '<label>'+(k==="sub"?"שם תת־הפריט":"שם הפריט")+'</label><input id="itName" value="'+esc(it.name)+'" placeholder="לדוגמה: 27 / גנרטור / רכב חילוץ">'+
     '<label>אזור בו הפריט נמצא</label><input id="itArea" list="areaList" value="'+esc(it.area||"")+'" placeholder="לדוגמה: דת״ק 2 / חניון צפוני">'+
     '<datalist id="areaList">'+areas.map(function(a){return '<option value="'+esc(a)+'">';}).join("")+"</datalist>"+
-    '<label>הערה / תת־פריט משויך</label><input id="itNote" value="'+esc(it.note||"")+'" placeholder="לדוגמה: מנוע ימין / עגלה 3">'+
+    '<label>הערה</label><input id="itNote" value="'+esc(it.note||"")+'" placeholder="לדוגמה: מנוע ימין / עגלה 3">'+
     '<label>סטטוס</label><div class="seg" id="itStatusSeg">'+
     '<button class="'+(it.status==="ok"?"on-ok":"")+'" data-istatus="ok">✓ שמיש</button>'+
     '<button class="'+(it.status==="faulty"?"on-bad":"")+'" data-istatus="faulty">⚠ תקול</button></div>'+
     '<div class="actions"><button class="btn" onclick="closeSheet()">ביטול</button>'+
-    '<button class="btn primary" id="itSave">'+(isNew?"הוסף פריט":"שמור")+"</button></div>");
+    '<button class="btn primary" id="itSave">＋</button></div>');
   var status=it.status;
   $all("[data-istatus]").forEach(function(b){ b.onclick=function(){
     status=b.dataset.istatus;
@@ -597,9 +633,11 @@ function itemSheet(it){
   setTimeout(function(){ var i=$("#itName"); if(i&&isNew) i.focus(); },80);
   $("#itSave").onclick=function(){
     var name=$("#itName").value.trim(); if(!name){ toast("צריך שם לפריט"); return; }
-    if(isNew){ var ni={id:uid(),name:name,area:$("#itArea").value.trim(),note:$("#itNote").value.trim(),status:status,entries:[]};
+    var pid=k==="sub"?($("#itParent")?$("#itParent").value:null):null;
+    if(k==="sub"&&!pid){ toast("בחר פריט ראשי לשיוך"); return; }
+    if(isNew){ var ni={id:uid(),name:name,area:$("#itArea").value.trim(),note:$("#itNote").value.trim(),status:status,entries:[],kind:k,parentId:pid};
       S.items.push(ni); openItemId=ni.id;
-    } else { it.name=name; it.area=$("#itArea").value.trim(); it.note=$("#itNote").value.trim(); it.status=status; }
+    } else { it.name=name; it.area=$("#itArea").value.trim(); it.note=$("#itNote").value.trim(); it.status=status; it.kind=k; it.parentId=pid; }
     save(); closeSheet(); toast(isNew?"הפריט נוסף ונשמר":"הפריט עודכן"); render();
   };
 }
@@ -660,11 +698,11 @@ function newJobSheet(preselectItemId){
       (b?'<div class="small-txt" style="color:var(--orange);font-weight:700">בעבודה: '+esc(b.desc||b.itemName||"")+"</div>":"")+"</span>"+
       (b?'<span class="badge busy">תפוס</span>':"")+"</button>";
   }).join("");
-  var itemsHtml=S.items.length? S.items.map(function(it){
+  var itemsHtml=S.items.length? orderedRoleItems(S.items).map(function(it){
     var f=it.entries.filter(function(e){return e.type==="fault"&&e.open;}).length;
     var t=it.entries.filter(function(e){return e.type==="task"&&e.open;}).length;
     return '<button class="pick'+(jobPickItem===it.id?" sel":"")+'" data-pick-item="'+it.id+'">'+
-      '<span class="dot '+(it.status==="faulty"?"bad":"ok")+'"></span><span class="grow"><strong>'+esc(it.name)+"</strong>"+
+      '<span class="dot '+(it.status==="faulty"?"bad":"ok")+'"></span><span class="grow"><strong>'+itemIcon(it)+" "+esc(it.name)+"</strong>"+
       '<div class="muted small-txt">'+[it.area?"📍 "+it.area:"",it.note||"",f?"⚠ "+f+" תקלות":"",t?"✓ "+t+" משימות":""].filter(Boolean).join(" · ")+"</div></span>"+
       '<span class="badge '+(it.status==="faulty"?"bad":"ok")+'">'+(it.status==="faulty"?"תקול":"שמיש")+"</span></button>";
   }).join("") : '<p class="muted small-txt">אין פריטים בדף התפקיד — אפשר לשלוח בלי פריט, או להוסיף פריטים קודם.</p>';
@@ -947,7 +985,9 @@ function bindView(){
   $all("[data-rem-done]").forEach(function(b){ b.onclick=function(){ doneReminder(b.dataset.remDone); toast("בוצע ✓"); }; });
 
   /* role */
-  var ai=$("#addItem"); if(ai) ai.onclick=function(){ itemSheet(); };
+  var am=$("#addMainItem"); if(am) am.onclick=function(){ itemSheet(null,"main"); };
+  var as=$("#addSubItem"); if(as) as.onclick=function(){ itemSheet(null,"sub"); };
+  $all("[data-add-sub]").forEach(function(b){ b.onclick=function(){ itemSheet(null,"sub",b.dataset.addSub); }; });
   $all("[data-rfilter]").forEach(function(b){ b.onclick=function(){ roleFilter=b.dataset.rfilter; render(); }; });
   var rs=$("#roleSearch");
   if(rs) rs.oninput=function(){ roleSearch=rs.value; var pos=rs.selectionStart; render();
@@ -960,7 +1000,10 @@ function bindView(){
   $all("[data-edit-item]").forEach(function(b){ b.onclick=function(){ itemSheet(itemById(b.dataset.editItem)); }; });
   $all("[data-del-item]").forEach(function(b){ b.onclick=function(){
     var it=itemById(b.dataset.delItem);
-    confirmSheet("מחיקת פריט","<p class='sub' style='font-size:.95rem'>למחוק את <strong>"+esc(it.name)+"</strong> עם כל התקלות והמשימות שלו?</p>","מחק",true,function(){
+    var subCount=itemKind(it)==="main"?subItemsOf(it.id).length:0;
+    confirmSheet("מחיקת פריט","<p class='sub' style='font-size:.95rem'>למחוק את <strong>"+itemIcon(it)+" "+esc(it.name)+"</strong> עם כל התקלות והמשימות שלו?"+
+      (subCount?"<br>"+subCount+" תת־הפריטים שלו לא יימחקו, רק ינותקו ממנו.":"")+"</p>","מחק",true,function(){
+      S.items.forEach(function(x){ if(x.parentId===it.id) x.parentId=null; });
       S.items=S.items.filter(function(x){return x.id!==it.id;});
       if(openItemId===it.id) openItemId=null;
       save(); toast("הפריט נמחק"); render();
