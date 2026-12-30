@@ -21,8 +21,6 @@ self.addEventListener("push", function (event) {
   var options = {
     body: data.body || "",
     tag: data.tag || "shift-manager",
-    renotify: true,
-    vibrate: [300, 120, 300],
     data: { url: data.url || "./" }
   };
   // A push must always show a notification (required by browsers / iOS).
