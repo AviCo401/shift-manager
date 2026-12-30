@@ -1,0 +1,20 @@
+# Shift-manager push server.
+# Before deploying: create the KV namespace and paste its id below,
+# set VAPID_PUBLIC_KEY, and add VAPID_PRIVATE_KEY as a secret
+# (wrangler secret put VAPID_PRIVATE_KEY). See ../README-PUSH.md.
+name = "shift-manager-push"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+[triggers]
+crons = ["* * * * *"]
+
+[[kv_namespaces]]
+binding = "PUSH_KV"
+id = "PASTE_KV_NAMESPACE_ID_HERE"
+
+[vars]
+VAPID_PUBLIC_KEY = "PASTE_VAPID_PUBLIC_KEY_HERE"
+VAPID_SUBJECT = "mailto:you@example.com"
+ALLOWED_ORIGIN = "https://avico401.github.io"

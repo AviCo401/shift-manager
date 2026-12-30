@@ -1,0 +1,1 @@
+{"devDependencies":{"wrangler":"^4.0.0"},"name":"shift-manager-push","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev","gen-vapid":"node scripts/gen-vapid.mjs","test":"node --test \"test/*.test.mjs\""},"type":"module"}
