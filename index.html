@@ -1257,8 +1257,8 @@ function enablePush(){
     toast("קודם הדבק את כתובת שרת ה-Push בהגדרות");
     return;
   }
-  pushStatusMsg = "מפעיל…";
-  render();
+  /* iOS: requestPermission must run directly in the tap handler,
+     before any re-render, or the system prompt may never appear. */
   Notification.requestPermission().then(function(perm){
     if(perm !== "granted") throw new Error("ההתראות לא אושרו");
     return registerServiceWorker();
@@ -1316,6 +1316,10 @@ function pushSettingsCard(){
       (S.settings.checkMinutes || 15) + ' דקות) יישלחו כהתראה לטלפון גם כשהאפליקציה סגורה. ' +
       'הצליל הוא צליל ההתראות של הטלפון — מצב שקט / ״נא לא להפריע״ יכול להשתיק אותו.</p>' +
     '<p class="muted small-txt">' + esc(status) + '</p>' +
+    '<p class="muted small-txt" dir="rtl">מצב: ' +
+      (isStandaloneApp() ? "נפתח מהאייקון ✓" : "לא נפתח מהאייקון ✗") + " · " +
+      ("Notification" in window ? "הרשאת התראות: " + Notification.permission : "אין Notification במכשיר") + " · " +
+      ("PushManager" in window ? "Push נתמך ✓" : "Push לא נתמך ✗") + '</p>' +
     '<div class="row"><button class="btn primary grow" id="enablePush">הפעל Push</button>' +
     '<button class="btn grow" id="testPush">בדיקת Push</button></div></div>';
 }
