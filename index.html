@@ -540,6 +540,25 @@ function orderedRoleItems(list){
 }
 function openEntryCount(it,type){ return it.entries.filter(function(e){return e.type===type&&e.open;}).length; }
 function orphanTrailers(){ return S.items.filter(function(x){ return itemKind(x)==="sub"&&!itemById(x.parentId); }); }
+/* One trailer per station, enforced everywhere. */
+function mountedTrailer(stId,exceptId){
+  return S.items.find(function(x){ return itemKind(x)==="sub"&&x.parentId===stId&&x.id!==exceptId; })||null;
+}
+function unmountedTrailers(){ return orphanTrailers(); }
+function freeStations(exceptTrailerId){
+  return mainItems().filter(function(m){ return !mountedTrailer(m.id,exceptTrailerId); });
+}
+function normalizeMounting(){
+  var seen={}, changed=false;
+  S.items.forEach(function(it){
+    if(itemKind(it)!=="sub") return;
+    var parent=itemById(it.parentId);
+    if(!parent||itemKind(parent)!=="main"||seen[parent.id]){
+      if(it.parentId){ it.parentId=null; changed=true; }
+    } else seen[parent.id]=true;
+  });
+  return changed;
+}
 function itemSearchHit(it,q){ return !q||(it.name+" "+(it.area||"")+" "+(it.note||"")).indexOf(q)!==-1; }
 function itemFilterHit(it){
   if(roleFilter==="faulty") return it.status==="faulty";
@@ -570,7 +589,7 @@ function viewRole(){
     }).join("")+"</div>";
   var list=stations.filter(stationVisible);
   var orphans=orphanTrailers().filter(trailerVisible);
-  if(!S.items.length) html+='<div class="empty"><span class="big">🖥️</span>עוד אין תחנות וגרורים.<br>🖥️ ＋ לתחנה · 📡 ＋ לגרור שמורכב עליה.<br>הם יישמרו למשמרות הבאות.</div>';
+  if(!S.items.length) html+='<div class="empty"><span class="big">🖥️</span>עוד אין תחנות וגרורים.<br>🖥️ ＋ לתחנה · 📡 ＋ לגרור (אפשר להוסיף בנפרד ולהרכיב אחר כך).<br>הם יישמרו למשמרות הבאות.</div>';
   else if(!list.length&&!orphans.length) html+='<div class="empty">אין תחנות בסינון הזה.</div>';
   html+=list.map(function(st){
     var subs=subItemsOf(st.id);
@@ -607,6 +626,47 @@ function trailerRow(tr){
     (f?'<span class="count-pill f">⚠ '+f+"</span>":"")+(t?'<span class="count-pill t">✓ '+t+"</span>":"")+
     '<span class="muted">'+(openSubId===tr.id?"▾":"◂")+"</span></button>";
 }
+function stationTrailerSection(st,subs){
+  var free=unmountedTrailers();
+  var h='<label>גרור מורכב על התחנה</label>';
+  if(subs.length){
+    var tr=subs[0];
+    h+=trailerRow(tr)+(openSubId===tr.id?itemDetail(tr):"")+
+      '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">'+
+      '<button class="btn small" data-unmount="'+tr.id+'">פרק גרור</button>';
+    if(free.length){
+      h+='<select id="swapTrailer-'+st.id+'" style="flex:1;min-width:130px">'+
+        free.map(function(s){ return '<option value="'+s.id+'">📡 '+esc(s.name)+"</option>"; }).join("")+"</select>"+
+        '<button class="btn small primary" data-swap-trailer="'+st.id+'">החלף</button>';
+    }
+    h+="</div>";
+  } else {
+    h+='<p class="muted small-txt" style="margin:4px 0">אין גרור מורכב על התחנה הזו.</p>';
+    if(free.length){
+      h+='<div class="row" style="margin-top:8px;gap:8px">'+
+        '<select id="mountTrailer-'+st.id+'" style="flex:1;min-width:130px">'+
+        free.map(function(s){ return '<option value="'+s.id+'">📡 '+esc(s.name)+"</option>"; }).join("")+"</select>"+
+        '<button class="btn small primary" data-mount-trailer="'+st.id+'">הרכב</button></div>';
+    } else {
+      h+='<p class="muted small-txt" style="margin:4px 0">אין גרורים לא מורכבים להרכבה.</p>';
+    }
+    h+='<button class="btn small" data-add-sub="'+st.id+'" style="margin-top:8px">📡 ＋ גרור חדש</button>';
+  }
+  return h;
+}
+function trailerMountSection(tr){
+  var free=freeStations(tr.id);
+  var h='<label>הרכבה על תחנה</label>';
+  if(free.length){
+    h+='<div class="row" style="gap:8px">'+
+      '<select id="mountStation-'+tr.id+'" style="flex:1;min-width:130px">'+
+      free.map(function(m){ return '<option value="'+m.id+'">🖥️ '+esc(m.name)+"</option>"; }).join("")+"</select>"+
+      '<button class="btn small primary" data-mount-station="'+tr.id+'">הרכב</button></div>';
+  } else {
+    h+='<p class="muted small-txt" style="margin:4px 0">אין תחנה פנויה — כל התחנות תפוסות או שעוד אין תחנות.</p>';
+  }
+  return h;
+}
 function itemDetail(it){
   var open=it.entries.filter(function(e){return e.open;});
   var closed=it.entries.filter(function(e){return !e.open;}).slice(0,5);
@@ -618,16 +678,13 @@ function itemDetail(it){
     '<button class="icon-btn" data-edit-item="'+it.id+'" aria-label="עריכה">✏️</button>'+
     '<button class="icon-btn" data-del-item="'+it.id+'" aria-label="מחיקה">🗑️</button></div>'+
     (it.area?'<div class="small-txt muted" style="margin-top:4px">📍 אזור: '+esc(it.area)+"</div>":"")+
-    (parent?'<div class="small-txt muted" style="margin-top:4px">מורכב על: 🖥️ '+esc(parent.name)+"</div>":"")+
+    (itemKind(it)==="sub"
+      ? '<div class="small-txt muted" style="margin-top:4px">'+(parent?"מורכב על: 🖥️ "+esc(parent.name):"לא מורכב על תחנה")+"</div>"
+      : "")+
     (it.note?'<div class="small-txt muted">הערה: '+esc(it.note)+"</div>":"")+
     (working.length?'<div class="small-txt" style="margin-top:4px;color:var(--orange);font-weight:700">🛠️ בעבודה עכשיו: '+esc(working.map(function(j){return j.personName;}).join(", "))+"</div>":"")+
-    (itemKind(it)==="main"
-      ? '<label>'+(subs.length>1?"גרורים מורכבים על התחנה":"גרור מורכב על התחנה")+'</label>'+
-        (subs.length? subs.map(function(s){
-            return trailerRow(s)+(openSubId===s.id?itemDetail(s):"");
-          }).join("") : '<p class="muted small-txt" style="margin:4px 0">אין גרור מורכב על התחנה הזו.</p>')+
-        '<button class="btn small" data-add-sub="'+it.id+'" style="margin-top:6px">📡 ＋ גרור</button>'
-      : "")+
+    (itemKind(it)==="main" ? stationTrailerSection(it,subs) : "")+
+    (itemKind(it)==="sub"&&!parent ? trailerMountSection(it) : "")+
     '<label>סטטוס</label><div class="seg">'+
     '<button class="'+(it.status==="ok"?"on-ok":"")+'" data-status="'+it.id+':ok">✓ שמיש</button>'+
     '<button class="'+(it.status==="faulty"?"on-bad":"")+'" data-status="'+it.id+':faulty">⚠ תקול</button></div>';
@@ -652,16 +709,21 @@ function itemDetail(it){
 function itemSheet(it, kind, parentId){
   var isNew=!it;
   var k=isNew?(kind==="sub"?"sub":"main"):itemKind(it);
-  if(k==="sub"&&!mainItems().length){ toast("קודם מוסיפים תחנה 🖥️ ＋"); return; }
   it=it||{name:"",area:"",note:"",status:"ok",kind:k,parentId:parentId||null};
+  var curPid=k==="sub"?(it.parentId||null):null;
+  if(curPid&&mountedTrailer(curPid,isNew?null:it.id)) curPid=null;
   var areas=[]; S.items.forEach(function(x){ if(x.area&&areas.indexOf(x.area)===-1) areas.push(x.area); });
   openSheet("<h3>"+(k==="sub"?"📡":"🖥️")+"</h3>"+
     (k==="sub"
-      ? '<label>משויך לפריט ראשי</label><select id="itParent">'+
-        mainItems().map(function(m){ return '<option value="'+m.id+'"'+(((it.parentId||parentId)===m.id)?" selected":"")+'>🖥️ '+esc(m.name)+"</option>"; }).join("")+"</select>"
+      ? '<label>מורכב על תחנה</label><select id="itParent">'+
+        '<option value=""'+(!curPid?" selected":"")+'>לא מורכב</option>'+
+        mainItems().map(function(m){
+          var occ=mountedTrailer(m.id,isNew?null:it.id);
+          return '<option value="'+m.id+'"'+(curPid===m.id?" selected":"")+(occ?" disabled":"")+'>🖥️ '+esc(m.name)+(occ?" (תפוסה — 📡 "+esc(occ.name)+")":"")+"</option>";
+        }).join("")+"</select>"
       : "")+
-    '<label>'+(k==="sub"?"שם תת־הפריט":"שם הפריט")+'</label><input id="itName" value="'+esc(it.name)+'" placeholder="לדוגמה: 27 / גנרטור / רכב חילוץ">'+
-    '<label>אזור בו הפריט נמצא</label><input id="itArea" list="areaList" value="'+esc(it.area||"")+'" placeholder="לדוגמה: דת״ק 2 / חניון צפוני">'+
+    '<label>'+(k==="sub"?"שם הגרור":"שם התחנה")+'</label><input id="itName" value="'+esc(it.name)+'" placeholder="לדוגמה: 27 / גנרטור / רכב חילוץ">'+
+    '<label>אזור</label><input id="itArea" list="areaList" value="'+esc(it.area||"")+'" placeholder="לדוגמה: דת״ק 2 / חניון צפוני">'+
     '<datalist id="areaList">'+areas.map(function(a){return '<option value="'+esc(a)+'">';}).join("")+"</datalist>"+
     '<label>הערה</label><input id="itNote" value="'+esc(it.note||"")+'" placeholder="לדוגמה: מנוע ימין / עגלה 3">'+
     '<label>סטטוס</label><div class="seg" id="itStatusSeg">'+
@@ -678,11 +740,12 @@ function itemSheet(it, kind, parentId){
   setTimeout(function(){ var i=$("#itName"); if(i&&isNew) i.focus(); },80);
   $("#itSave").onclick=function(){
     var name=$("#itName").value.trim(); if(!name){ toast(k==="sub"?"צריך שם לגרור":"צריך שם לתחנה"); return; }
-    var pid=k==="sub"?($("#itParent")?$("#itParent").value:null):null;
-    if(k==="sub"&&!pid){ toast("בחר תחנה שהגרור מורכב עליה"); return; }
+    var pid=k==="sub"?($("#itParent")?($("#itParent").value||null):null):null;
+    if(pid&&mountedTrailer(pid,isNew?null:it.id)){ toast("התחנה תפוסה — כבר מורכב עליה גרור"); return; }
     if(isNew){ var ni={id:uid(),name:name,area:$("#itArea").value.trim(),note:$("#itNote").value.trim(),status:status,entries:[],kind:k,parentId:pid};
       S.items.push(ni); if(k==="sub"){ openItemId=pid; openSubId=ni.id; } else { openItemId=ni.id; openSubId=null; }
-    } else { it.name=name; it.area=$("#itArea").value.trim(); it.note=$("#itNote").value.trim(); it.status=status; it.kind=k; it.parentId=pid; }
+    } else { it.name=name; it.area=$("#itArea").value.trim(); it.note=$("#itNote").value.trim(); it.status=status; it.kind=k; it.parentId=pid;
+      if(k==="sub"){ openItemId=pid; openSubId=it.id; } }
     save(); closeSheet(); toast(isNew?(k==="sub"?"הגרור נוסף ונשמר":"התחנה נוספה ונשמרה"):(k==="sub"?"הגרור עודכן":"התחנה עודכנה")); render();
   };
 }
@@ -1037,6 +1100,27 @@ function bindView(){
   var am=$("#addMainItem"); if(am) am.onclick=function(){ itemSheet(null,"main"); };
   var as=$("#addSubItem"); if(as) as.onclick=function(){ itemSheet(null,"sub"); };
   $all("[data-add-sub]").forEach(function(b){ b.onclick=function(){ itemSheet(null,"sub",b.dataset.addSub); }; });
+  $all("[data-unmount]").forEach(function(b){ b.onclick=function(){
+    var tr=itemById(b.dataset.unmount); if(!tr) return;
+    tr.parentId=null; openSubId=tr.id; save(); toast("הגרור פורק מהתחנה"); render(); }; });
+  $all("[data-mount-trailer]").forEach(function(b){ b.onclick=function(){
+    var stId=b.dataset.mountTrailer, sel=$("#mountTrailer-"+stId);
+    var tr=sel?itemById(sel.value):null; if(!tr) return;
+    if(mountedTrailer(stId)){ toast("התחנה תפוסה — כבר מורכב עליה גרור"); return; }
+    tr.parentId=stId; openItemId=stId; openSubId=tr.id;
+    save(); toast("📡 "+tr.name+" הורכב על התחנה ✓"); render(); }; });
+  $all("[data-swap-trailer]").forEach(function(b){ b.onclick=function(){
+    var stId=b.dataset.swapTrailer, sel=$("#swapTrailer-"+stId);
+    var tr=sel?itemById(sel.value):null; if(!tr) return;
+    var cur=mountedTrailer(stId); if(cur) cur.parentId=null;
+    tr.parentId=stId; openItemId=stId; openSubId=tr.id;
+    save(); toast("הגרור הוחלף ✓"); render(); }; });
+  $all("[data-mount-station]").forEach(function(b){ b.onclick=function(){
+    var tr=itemById(b.dataset.mountStation), sel=$("#mountStation-"+b.dataset.mountStation);
+    var stId=sel?sel.value:null; if(!tr||!stId) return;
+    if(mountedTrailer(stId,tr.id)){ toast("התחנה תפוסה — כבר מורכב עליה גרור"); return; }
+    tr.parentId=stId; openItemId=stId; openSubId=tr.id;
+    save(); toast("📡 "+tr.name+" הורכב על התחנה ✓"); render(); }; });
   $all("[data-rfilter]").forEach(function(b){ b.onclick=function(){ roleFilter=b.dataset.rfilter; render(); }; });
   var rs=$("#roleSearch");
   if(rs) rs.oninput=function(){ roleSearch=rs.value; var pos=rs.selectionStart; render();
@@ -1053,7 +1137,7 @@ function bindView(){
     var it=itemById(b.dataset.delItem);
     var subCount=itemKind(it)==="main"?subItemsOf(it.id).length:0;
     confirmSheet(itemKind(it)==="sub"?"מחיקת גרור":"מחיקת תחנה","<p class='sub' style='font-size:.95rem'>למחוק את <strong>"+itemIcon(it)+" "+esc(it.name)+"</strong> עם כל התקלות והמשימות שלו?"+
-      (subCount?"<br>"+subCount+" הגרורים המורכבים עליה לא יימחקו — הם יופיעו כגרורים לא מורכבים.":"")+"</p>","מחק",true,function(){
+      (subCount?"<br>הגרור המורכב עליה לא יימחק — הוא יופיע כגרור לא מורכב.":"")+"</p>","מחק",true,function(){
       S.items.forEach(function(x){ if(x.parentId===it.id) x.parentId=null; });
       S.items=S.items.filter(function(x){return x.id!==it.id;});
       if(openItemId===it.id) openItemId=null; if(openSubId===it.id) openSubId=null;
@@ -1157,6 +1241,7 @@ $("#importFile").addEventListener("change",function(){
       if(!data||!Array.isArray(data.items)) throw new Error("bad");
       S=data; if(!S.settings) S.settings=defaultState().settings;
       ["items","points","people","jobs","reminders"].forEach(function(k){ if(!Array.isArray(S[k])) S[k]=[]; });
+      normalizeMounting();
       save(); toast("הגיבוי יובא ✓"); render();
     }catch(e){ toast("הקובץ לא תקין"); }
   };
@@ -1488,6 +1573,7 @@ try {
   registerServiceWorker().then(function(){ syncPushAlerts(); }).catch(function(){});
 } catch(e){}
 
+if(normalizeMounting()) save();
 render(); tick(); checkAlerts(); applyWakeLock();
 ensurePushOnLoad();
 </script>
