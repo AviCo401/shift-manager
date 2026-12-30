@@ -317,6 +317,18 @@ function openSheet(html, cls){
 }
 function closeSheet(){ $("#overlay").classList.remove("open"); stopAlarm(); }
 $("#overlay").addEventListener("click",function(e){ if(e.target===this && !alertActive) closeSheet(); });
+/* Swipe up/down on a sheet to close it */
+(function(){
+  var startY=null;
+  var sh=$("#sheet");
+  sh.addEventListener("touchstart",function(e){ startY=e.touches[0].clientY; },{passive:true});
+  sh.addEventListener("touchend",function(e){
+    if(startY===null||alertActive) return;
+    var dy=e.changedTouches[0].clientY-startY;
+    startY=null;
+    if(Math.abs(dy)>70 && sh.scrollTop<=0) closeSheet();
+  },{passive:true});
+})();
 
 function confirmSheet(title, bodyHtml, confirmLabel, danger, onConfirm){
   openSheet("<h3>"+esc(title)+"</h3><div>"+bodyHtml+"</div>"+
@@ -479,7 +491,7 @@ function viewFaults(){
       (r.it.note?' <span class="muted small-txt">· '+esc(r.it.note)+"</span>":"")+
       "<div>"+esc(r.e.text)+'</div><div class="muted small-txt">נפתח '+fmtTime(r.e.ts)+"</div></div></div>"+
       '<div class="row" style="margin-top:10px"><button class="btn small primary grow" data-close-entry="'+r.it.id+":"+r.e.id+'">סגור</button>'+
-      '<button class="btn small grow" data-send-job="'+r.it.id+'">שלח איש לעבודה</button>'+
+      '<button class="btn small grow" data-send-job="'+r.it.id+'">שלח לנקודת עבודה</button>'+
       '<button class="btn small grow" data-open-item="'+r.it.id+'">לפריט</button></div></div>';
   }).join("");
   return html+"</div>";
@@ -597,7 +609,7 @@ function itemDetail(it){
     '<div class="seg" id="entryTypeSeg"><button class="on" data-etype="fault">⚠ תקלה</button><button data-etype="task">✓ משימה</button></div>'+
     '<div class="row" style="margin-top:9px"><input id="entryText" placeholder="מה התקלה / המשימה?" style="flex:1">'+
     '<button class="btn primary" id="addEntry" data-item="'+it.id+'" style="flex:none">הוסף</button></div>'+
-    '<button class="btn block" data-send-job="'+it.id+'" style="margin-top:11px">🛠️ שלח איש לעבודה על הפריט</button>';
+    '<button class="btn block" data-send-job="'+it.id+'" style="margin-top:11px">🛠️ שלח לנקודת עבודה</button>';
   if(closed.length){
     h+='<details style="margin-top:12px"><summary class="muted small-txt" style="cursor:pointer;min-height:36px">נסגרו לאחרונה ('+closed.length+")</summary>"+
       closed.map(function(e){ return '<div class="entry muted"><span class="badge cat">'+(e.type==="fault"?"תקלה":"משימה")+"</span><div class='grow'><s>"+esc(e.text)+"</s></div></div>"; }).join("")+"</details>";
@@ -668,7 +680,7 @@ function viewJobs(){
   var done=S.jobs.filter(function(j){return j.endTs;}).sort(function(a,b){return b.endTs-a.endTs;}).slice(0,8);
   var html='<div class="view active"><h1>עבודות בזמן אמת</h1>'+
     '<p class="sub">'+jobs.length+" בחוץ עכשיו · תזכורת בדיקת מצב כל "+S.settings.checkMinutes+" דקות</p>"+
-    '<button class="btn primary block" id="newJob">＋ שלח איש לעבודה</button><div style="height:14px"></div>';
+    '<button class="btn primary block" id="newJob">＋ שלח לנקודת עבודה</button><div style="height:14px"></div>';
   if(!jobs.length) html+='<div class="empty"><span class="big">🛠️</span>אף אחד לא בחוץ עכשיו.</div>';
   html+=jobs.map(jobCard).join("");
   if(done.length){
@@ -683,7 +695,7 @@ function viewJobs(){
 function newJobSheet(preselectItemId){
   jobPickPerson=null; jobPickItem=preselectItemId||null;
   if(!S.people.length){
-    openSheet("<h3>שליחת איש לעבודה</h3><p class='sub'>עוד אין אנשים בצוות. מוסיפים אנשים במסך הצוות, ואז בוחרים מהם כאן.</p>"+
+    openSheet("<h3>שליחה לנקודת עבודה</h3><p class='sub'>עוד אין אנשים בצוות. מוסיפים אנשים במסך הצוות, ואז בוחרים מהם כאן.</p>"+
       '<div class="actions"><button class="btn" onclick="closeSheet()">סגור</button>'+
       '<button class="btn primary" id="njGoTeam">למסך הצוות</button></div>');
     $("#njGoTeam").onclick=function(){ closeSheet(); go("team"); };
@@ -706,12 +718,12 @@ function newJobSheet(preselectItemId){
       '<div class="muted small-txt">'+[it.area?"📍 "+it.area:"",it.note||"",f?"⚠ "+f+" תקלות":"",t?"✓ "+t+" משימות":""].filter(Boolean).join(" · ")+"</div></span>"+
       '<span class="badge '+(it.status==="faulty"?"bad":"ok")+'">'+(it.status==="faulty"?"תקול":"שמיש")+"</span></button>";
   }).join("") : '<p class="muted small-txt">אין פריטים בדף התפקיד — אפשר לשלוח בלי פריט, או להוסיף פריטים קודם.</p>';
-  openSheet("<h3>שליחת איש לעבודה</h3>"+
+  openSheet("<h3>שליחה לנקודת עבודה</h3>"+
     "<label>מי יוצא? (מתוך הצוות)</label>"+peopleHtml+
     "<label>על איזה פריט? (מדף התפקיד)</label>"+itemsHtml+
     '<label>מה העבודה?</label><input id="jobDesc" placeholder="לדוגמה: לבדוק את התקלה / להביא חלק">'+
     '<div class="actions"><button class="btn" onclick="closeSheet()">ביטול</button>'+
-    '<button class="btn primary" id="jobStart">שלח לעבודה</button></div>');
+    '<button class="btn primary" id="jobStart">שלח לנקודת עבודה</button></div>');
   $all("[data-pick-person]").forEach(function(b){ b.onclick=function(){
     jobPickPerson=b.dataset.pickPerson;
     $all("[data-pick-person]").forEach(function(x){ x.classList.toggle("sel",x===b); });
