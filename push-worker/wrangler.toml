@@ -12,9 +12,9 @@ crons = ["* * * * *"]
 
 [[kv_namespaces]]
 binding = "PUSH_KV"
-id = "PASTE_KV_NAMESPACE_ID_HERE"
+id = "367df21e7c1b4dd7a60344ed3a25db88"
 
 [vars]
-VAPID_PUBLIC_KEY = "PASTE_VAPID_PUBLIC_KEY_HERE"
-VAPID_SUBJECT = "mailto:you@example.com"
+VAPID_PUBLIC_KEY = "BEYGia-ESRE307x4U3wUPQ9Es_inIAsjWuquwinMX4QzGGIpwTEFCYqGVgi9KwMp0kr5rwuXLIN6-7G7872GOyQ"
+VAPID_SUBJECT = "mailto:cohenavichai251@gmail.com"
 ALLOWED_ORIGIN = "https://avico401.github.io"
