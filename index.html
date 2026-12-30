@@ -1295,13 +1295,26 @@ function buildPushAlerts(){
 function syncPushAlerts(){
   var dev = pushDevice();
   if(!dev.enabled) return Promise.resolve(false);
-  return pushFetch("/sync", { alerts: buildPushAlerts() })
-    .then(function(){ return true; })
+  var alerts = buildPushAlerts();
+  return pushFetch("/sync", { alerts: alerts })
+    .then(function(){
+      if(alerts.length){
+        var next = Math.min.apply(null, alerts.map(function(a){ return a.at; }));
+        pushStatusMsg = "☁️ סונכרנו " + alerts.length + " התראות לשרת · הבאה: " +
+          new Date(next).toLocaleTimeString("he-IL", {hour:"2-digit", minute:"2-digit"});
+      } else {
+        pushStatusMsg = "☁️ אין התראות מתוזמנות בשרת כרגע.";
+      }
+      return true;
+    })
     .catch(function(){ return false; }); /* server unreachable: app keeps working */
 }
+document.addEventListener("visibilitychange", function(){
+  if(document.visibilityState === "hidden") syncPushAlerts();
+});
 function queuePushSync(){
   if(pushSyncTimer) clearTimeout(pushSyncTimer);
-  pushSyncTimer = setTimeout(syncPushAlerts, 800);
+  pushSyncTimer = setTimeout(syncPushAlerts, 50);
 }
 
 function enablePush(){
