@@ -1388,11 +1388,13 @@ function pushSettingsCard(){
       ("Notification" in window ? "הרשאת התראות: " + Notification.permission : "אין Notification במכשיר") + " · " +
       ("PushManager" in window ? "Push נתמך ✓" : "Push לא נתמך ✗") + '</p>' +
     '<div class="row"><button class="btn primary grow" id="enablePush">הפעל Push</button>' +
-    '<button class="btn grow" id="testPush">בדיקת Push</button></div></div>';
+    '<button class="btn grow" id="testPush">בדיקת Push</button></div>' +
+    '<button class="btn block" id="schedPush" style="margin-top:10px">⏰ התראה מתוזמנת</button></div>';
 }
 document.addEventListener("click", function(e){
   if(e.target && e.target.id === "enablePush") enablePush();
   if(e.target && e.target.id === "testPush") testPush();
+  if(e.target && e.target.id === "schedPush"){ go("reminders"); setTimeout(function(){ reminderSheet(); },60); }
 });
 document.addEventListener("change", function(e){
   if(e.target && e.target.id === "pushServerUrl"){
