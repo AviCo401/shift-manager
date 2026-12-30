@@ -143,6 +143,19 @@ html[data-theme="dark"] .badge.task{color:var(--yellow)}
   padding:9px 12px;margin-bottom:7px;min-height:52px;transition:border-color .15s;
 }
 .item-row:active{border-color:var(--orange)}
+/* Drag reorder (stations / unmounted trailers) */
+.drag-wrap{position:relative}
+.drag-wrap.dragging{z-index:6}
+.drag-wrap.dragging .item-row{border-color:var(--orange);box-shadow:0 10px 26px rgba(0,0,0,.45);transform:scale(1.02)}
+.drag-wrap.drag-shift{transition:transform .18s ease}
+.item-row.drag-row{padding:0;overflow:hidden}
+.item-main{flex:1;min-width:0;display:flex;align-items:center;gap:9px;text-align:right;
+  background:none;border:0;color:inherit;font:inherit;padding:9px 12px;min-height:52px;cursor:pointer}
+.drag-handle{flex:none;width:44px;align-self:stretch;display:flex;align-items:center;justify-content:center;
+  color:var(--muted);font-size:1.25rem;font-weight:900;cursor:grab;touch-action:none;
+  border-inline-start:1.5px solid var(--line);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.drag-handle:active{cursor:grabbing;color:var(--orange)}
+.drag-handle:focus-visible{outline:2px solid var(--orange);outline-offset:-2px;color:var(--orange)}
 .item-row.sub-row{width:calc(100% - 30px);margin-inline-start:30px;border-style:dashed}
 .item-detail.sub-detail{margin-inline-start:14px;border-style:dashed}
 .count-pill.s{background:rgba(255,122,0,.16);color:var(--orange)}
@@ -589,6 +602,7 @@ function viewRole(){
     }).join("")+"</div>";
   var list=stations.filter(stationVisible);
   var orphans=orphanTrailers().filter(trailerVisible);
+  if(list.length>1||orphans.length>1) html+='<p class="muted small-txt" style="margin:2px 0 8px">↕️ גררו את ≡ כדי לשנות את הסדר — הסדר נשמר.</p>';
   if(!S.items.length) html+='<div class="empty"><span class="big">🖥️</span>עוד אין תחנות וגרורים.<br>🖥️ ＋ לתחנה · 📡 ＋ לגרור (אפשר להוסיף בנפרד ולהרכיב אחר כך).<br>הם יישמרו למשמרות הבאות.</div>';
   else if(!list.length&&!orphans.length) html+='<div class="empty">אין תחנות בסינון הזה.</div>';
   html+=list.map(function(st){
@@ -599,32 +613,52 @@ function viewRole(){
     var anyFaulty=all.some(function(x){return x.status==="faulty";});
     var working=activeJobs().filter(function(j){return j.itemId===st.id;});
     var meta=[st.area?"📍 "+st.area:"", st.note||"", working.length?"🛠️ "+working.map(function(j){return j.personName;}).join(", "):""].filter(Boolean).join(" · ");
-    var h='<button class="item-row" data-item="'+st.id+'"><span class="dot '+(anyFaulty?"bad":"ok")+'"></span>'+
+    var h='<div class="drag-wrap" data-drag-wrap data-drag-group="station" data-drag-id="'+st.id+'">'+
+      '<div class="item-row drag-row"><button class="item-main" data-item="'+st.id+'"><span class="dot '+(anyFaulty?"bad":"ok")+'"></span>'+
       '<span class="grow"><span class="item-name">🖥️ '+esc(st.name)+'</span>'+
       (meta?'<div class="item-meta">'+esc(meta)+"</div>":"")+"</span>"+
       (subs.length?'<span class="count-pill s">📡×'+subs.length+"</span>":"")+
       (f?'<span class="count-pill f">⚠ '+f+"</span>":"")+(t?'<span class="count-pill t">✓ '+t+"</span>":"")+
-      '<span class="muted">'+(openItemId===st.id?"▾":"◂")+"</span></button>";
+      '<span class="muted">'+(openItemId===st.id?"▾":"◂")+"</span></button>"+
+      dragHandleHtml(st.id,"station","תחנה")+"</div>";
     if(openItemId===st.id) h+=itemDetail(st);
-    return h;
+    return h+"</div>";
   }).join("");
   if(orphans.length){
     html+='<h2 style="margin:18px 0 8px">📡 גרורים לא מורכבים</h2>'+orphans.map(function(tr){
-      return trailerRow(tr)+(openSubId===tr.id?itemDetail(tr):"");
+      return '<div class="drag-wrap" data-drag-wrap data-drag-group="trailer" data-drag-id="'+tr.id+'">'+
+        trailerRow(tr,true)+(openSubId===tr.id?itemDetail(tr):"")+"</div>";
     }).join("");
   }
   return html+"</div>";
 }
-function trailerRow(tr){
+function dragHandleHtml(id,group,label){
+  return '<span class="drag-handle" data-drag-handle="'+id+'" data-drag-group="'+group+'" tabindex="0" role="button" '+
+    'aria-label="גרירת '+label+' לשינוי סדר" title="גררו לשינוי סדר">≡</span>';
+}
+/* Reorder only the slots in S.items occupied by the given visible ids;
+   everything else (trailers, hidden/filtered items) keeps its position. */
+function reorderVisibleItems(newIds){
+  var byId={}, slots=[];
+  newIds.forEach(function(id){ byId[id]=itemById(id); });
+  S.items.forEach(function(it,i){ if(byId[it.id]) slots.push(i); });
+  slots.forEach(function(slot,i){ S.items[slot]=byId[newIds[i]]; });
+}
+function trailerRow(tr,draggable){
   var f=openEntryCount(tr,"fault"), t=openEntryCount(tr,"task");
   var working=activeJobs().filter(function(j){return j.itemId===tr.id;});
   var meta=[tr.status==="faulty"?"תקול":"שמיש", tr.area?"📍 "+tr.area:"", tr.note||"",
     working.length?"🛠️ "+working.map(function(j){return j.personName;}).join(", "):""].filter(Boolean).join(" · ");
-  return '<button class="item-row trailer-row" data-sub-item="'+tr.id+'"><span class="dot '+(tr.status==="faulty"?"bad":"ok")+'"></span>'+
+  var inner='<span class="dot '+(tr.status==="faulty"?"bad":"ok")+'"></span>'+
     '<span class="grow"><span class="item-name">📡 '+esc(tr.name)+'</span>'+
     '<div class="item-meta">'+esc(meta)+"</div></span>"+
     (f?'<span class="count-pill f">⚠ '+f+"</span>":"")+(t?'<span class="count-pill t">✓ '+t+"</span>":"")+
-    '<span class="muted">'+(openSubId===tr.id?"▾":"◂")+"</span></button>";
+    '<span class="muted">'+(openSubId===tr.id?"▾":"◂")+"</span>";
+  if(draggable){
+    return '<div class="item-row trailer-row drag-row"><button class="item-main" data-sub-item="'+tr.id+'">'+inner+"</button>"+
+      dragHandleHtml(tr.id,"trailer","גרור")+"</div>";
+  }
+  return '<button class="item-row trailer-row" data-sub-item="'+tr.id+'">'+inner+"</button>";
 }
 function stationTrailerSection(st,subs){
   var free=unmountedTrailers();
@@ -1082,6 +1116,93 @@ document.addEventListener("visibilitychange",function(){
   if(document.visibilityState==="visible"){ applyWakeLock(); checkAlerts(); render(); }
 });
 
+/* ===== Drag reorder (touch + mouse, Pointer Events) ===== */
+function dragGroupWraps(group){
+  return $all('[data-drag-wrap][data-drag-group="'+group+'"]');
+}
+function bindDragHandles(){
+  $all("[data-drag-handle]").forEach(function(handle){
+    handle.addEventListener("pointerdown",function(e){ startDragReorder(e,handle); });
+    handle.addEventListener("click",function(e){ e.preventDefault(); e.stopPropagation(); });
+    handle.addEventListener("keydown",function(e){
+      if(e.key!=="ArrowUp"&&e.key!=="ArrowDown") return;
+      e.preventDefault();
+      var group=handle.dataset.dragGroup, id=handle.dataset.dragHandle;
+      var ids=dragGroupWraps(group).map(function(w){return w.dataset.dragId;});
+      var i=ids.indexOf(id), j=i+(e.key==="ArrowUp"?-1:1);
+      if(i<0||j<0||j>=ids.length) return;
+      ids.splice(i,1); ids.splice(j,0,id);
+      reorderVisibleItems(ids); save(); render();
+      var nh=document.querySelector('[data-drag-handle="'+id+'"]');
+      if(nh) nh.focus();
+    });
+  });
+}
+function startDragReorder(e,handle){
+  if(e.button!==undefined&&e.button!==0) return;
+  var wrap=handle.closest("[data-drag-wrap]");
+  if(!wrap) return;
+  e.preventDefault(); e.stopPropagation();
+  var group=handle.dataset.dragGroup;
+  var wraps=dragGroupWraps(group);
+  if(wraps.length<2) return;
+  var origin=wraps.indexOf(wrap);
+  var rects=wraps.map(function(w){ var r=w.getBoundingClientRect(); return {top:r.top,height:r.height}; });
+  var slot=rects[origin].height+7;
+  if(origin+1<rects.length) slot=rects[origin+1].top-rects[origin].top;
+  else if(origin>0) slot=rects[origin].top-rects[origin-1].top;
+  var startY=e.clientY, startScroll=window.scrollY||0, lastY=e.clientY;
+  var target=origin, moved=false, raf=null;
+  try{ handle.setPointerCapture(e.pointerId); }catch(err){}
+  wrap.classList.add("dragging");
+  wraps.forEach(function(w){ if(w!==wrap) w.classList.add("drag-shift"); });
+  function update(){
+    var dy=(lastY-startY)+((window.scrollY||0)-startScroll);
+    if(Math.abs(dy)>4) moved=true;
+    wrap.style.transform="translateY("+dy+"px)";
+    var center=rects[origin].top+dy+rects[origin].height/2;
+    target=0;
+    wraps.forEach(function(w,i){
+      if(i===origin) return;
+      if(rects[i].top+rects[i].height/2<center) target++;
+    });
+    wraps.forEach(function(w,i){
+      if(i===origin) return;
+      var shift=0;
+      if(origin<target&&i>origin&&i<=target) shift=-slot;
+      else if(target<origin&&i>=target&&i<origin) shift=slot;
+      w.style.transform=shift?("translateY("+shift+"px)"):"";
+    });
+  }
+  function autoScroll(){
+    if(lastY<90) window.scrollBy(0,-10);
+    else if(lastY>window.innerHeight-90) window.scrollBy(0,10);
+    update();
+    raf=requestAnimationFrame(autoScroll);
+  }
+  raf=requestAnimationFrame(autoScroll);
+  function onMove(ev){ lastY=ev.clientY; ev.preventDefault(); update(); }
+  function finish(ev){
+    handle.removeEventListener("pointermove",onMove);
+    handle.removeEventListener("pointerup",finish);
+    handle.removeEventListener("pointercancel",finish);
+    if(raf) cancelAnimationFrame(raf);
+    wraps.forEach(function(w){
+      w.classList.remove("dragging"); w.classList.remove("drag-shift"); w.style.transform="";
+    });
+    if(moved&&target!==origin){
+      var ids=wraps.map(function(w){return w.dataset.dragId;});
+      var id=ids.splice(origin,1)[0];
+      ids.splice(target,0,id);
+      reorderVisibleItems(ids);
+      save(); render();
+    }
+  }
+  handle.addEventListener("pointermove",onMove);
+  handle.addEventListener("pointerup",finish);
+  handle.addEventListener("pointercancel",finish);
+}
+
 /* ===== Bindings ===== */
 function bindView(){
   $all("[data-go]").forEach(function(b){ b.onclick=function(){ go(b.dataset.go); }; });
@@ -1097,6 +1218,7 @@ function bindView(){
   $all("[data-rem-done]").forEach(function(b){ b.onclick=function(){ doneReminder(b.dataset.remDone); toast("בוצע ✓"); }; });
 
   /* role */
+  bindDragHandles();
   var am=$("#addMainItem"); if(am) am.onclick=function(){ itemSheet(null,"main"); };
   var as=$("#addSubItem"); if(as) as.onclick=function(){ itemSheet(null,"sub"); };
   $all("[data-add-sub]").forEach(function(b){ b.onclick=function(){ itemSheet(null,"sub",b.dataset.addSub); }; });
