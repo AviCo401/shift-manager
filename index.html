@@ -1294,7 +1294,8 @@ function buildPushAlerts(){
 }
 function syncPushAlerts(){
   var dev = pushDevice();
-  if(!dev.enabled) return Promise.resolve(false);
+  if(!dev.enabled && !(window.Notification && Notification.permission === "granted"))
+    return Promise.resolve(false);
   var alerts = buildPushAlerts();
   return pushFetch("/sync", { alerts: alerts })
     .then(function(){
@@ -1365,9 +1366,33 @@ function enablePush(){
     render();
   });
 }
+/* Push stays on forever after the first approval: on every open, if
+   permission is already granted, silently re-register + sync. */
+function ensurePushOnLoad(){
+  if(!pushSupported() || !isStandaloneApp()) return;
+  if(Notification.permission !== "granted") return;
+  registerServiceWorker().then(function(reg){
+    return navigator.serviceWorker.ready.then(function(){ return reg; });
+  }).then(function(reg){
+    return reg.pushManager.getSubscription().then(function(existing){
+      if(existing) return existing;
+      return pushFetch("/vapid-public-key").then(function(data){
+        return reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlB64ToUint8(data.publicKey)
+        });
+      });
+    });
+  }).then(function(sub){
+    return pushFetch("/register", { subscription: sub.toJSON() });
+  }).then(function(){
+    var dev = pushDevice(); dev.enabled = true; pushDeviceSave(dev);
+    return syncPushAlerts();
+  }).catch(function(){});
+}
 function testPush(){
   var dev = pushDevice();
-  if(!dev.enabled){ toast("קודם הפעל Push"); return; }
+  if(!dev.enabled && !(window.Notification && Notification.permission === "granted")){ toast("קודם הפעל Push"); return; }
   pushFetch("/test", { url: location.origin + location.pathname }).then(function(data){
     pushStatusMsg = "✅ בדיקה נשלחה מהשרת (HTTP " + (data.status || 201) + ") — סגור את האפליקציה וחכה להתראה.";
     toast("נשלחה בדיקת Push — סגור את האפליקציה וחכה להתראה");
@@ -1381,8 +1406,8 @@ function testPush(){
 function pushSettingsCard(){
   var dev = pushDevice();
   var status = pushStatusMsg ||
-    (dev.enabled
-      ? "✅ Push פעיל במכשיר הזה."
+    ((dev.enabled || (window.Notification && Notification.permission === "granted"))
+      ? "✅ Push פעיל תמיד במכשיר הזה — לא צריך להפעיל שוב."
       : "Push עדיין לא הופעל במכשיר הזה.");
   var standaloneNote = isStandaloneApp()
     ? ""
@@ -1423,6 +1448,7 @@ try {
 } catch(e){}
 
 render(); tick(); checkAlerts(); applyWakeLock();
+ensurePushOnLoad();
 </script>
 </body>
 </html>
