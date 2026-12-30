@@ -280,7 +280,7 @@ export async function handleFetch(request, env, fetchFn = fetch) {
         title: "בדיקת Push 🔔",
         body: "זה עובד! התראות יגיעו גם כשהאפליקציה סגורה.",
         url: body.url || "./",
-        tag: "shift-manager-test",
+        tag: "shift-manager-test-" + Date.now(),
       }, fetchFn);
       if (status === 404 || status === 410) {
         await env.PUSH_KV.delete(`device:${deviceId}`);
@@ -320,7 +320,7 @@ export async function handleScheduled(env, nowMs = Date.now(), fetchFn = fetch) 
         let status = 0;
         try {
           status = await sendPush(env, device.subscription, {
-            title: alert.title, body: alert.body, url: alert.url, tag: `shift-${alert.id}`,
+            title: alert.title, body: alert.body, url: alert.url, tag: `shift-${alert.id}-${alert.at}`,
           }, fetchFn);
         } catch (e) {
           status = 0; // network error: retry below
